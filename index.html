@@ -1,0 +1,165 @@
+<!doctype html>
+<!-- index.html (repositório imoveis-brasilia-scraper, pasta web)
+     Página: painel de apartamentos da Asa Norte e da Asa Sul (Wimoveis e DF Imóveis).
+     Não guarda dado nenhum: só a tela de login. Os anúncios vêm do banco depois do login. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: https://imgbr.imovelwebcdn.com https://img.dfimoveis.com.br https://tile.openstreetmap.org; connect-src https://jhfqcuabjbcxxftuqnpi.supabase.co; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
+  <title>Apartamentos no Plano</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f2a24'/%3E%3Cpath d='M9 24V13l7-5 7 5v11h-5v-6h-4v6z' fill='%23f6f3ee'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+        integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
+  <link rel="stylesheet" href="estilo.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"
+          integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+          integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="pular" href="#resultado">Pular para os anúncios</a>
+
+  <header class="topo">
+    <div class="topo-marca">
+      <h1>Apartamentos no Plano</h1>
+      <p id="status" class="status" role="status">Asa Norte e Asa Sul, Wimoveis e DF Imóveis</p>
+    </div>
+    <div class="topo-usuario" id="usuario" hidden>
+      <span id="nome-usuario"></span>
+      <button type="button" class="botao-texto" id="atualizar">Recarregar</button>
+      <button type="button" class="botao-texto" id="sair">Sair</button>
+    </div>
+  </header>
+
+  <section id="login" class="login" hidden>
+    <form id="form-login" class="cartao-login" novalidate>
+      <h2>Entrar</h2>
+      <p class="suave">Painel privado. Use o usuário e a senha que o Bruno passou.</p>
+      <label for="login-usuario">Usuário</label>
+      <input id="login-usuario" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="login-senha">Senha</label>
+      <input id="login-senha" name="senha" type="password" autocomplete="current-password" required>
+      <p id="login-erro" class="erro" role="alert" hidden></p>
+      <button type="submit" class="botao">Entrar</button>
+    </form>
+  </section>
+
+  <main id="app" hidden>
+    <form id="filtros" class="filtros" autocomplete="off">
+      <fieldset class="segmento" aria-label="Tipo de negócio">
+        <label><input type="radio" name="tipo" value="Aluguel" checked><span>Aluguel</span></label>
+        <label><input type="radio" name="tipo" value="Venda"><span>Venda</span></label>
+      </fieldset>
+
+      <div class="campo">
+        <label for="f-regiao">Região</label>
+        <select id="f-regiao" name="regiao">
+          <option value="">Asa Norte e Asa Sul</option>
+          <option>Asa Norte</option>
+          <option>Asa Sul</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="f-quadra">Quadra</label>
+        <select id="f-quadra" name="quadra"><option value="">Todas</option></select>
+      </div>
+      <div class="campo">
+        <label for="f-preco">Preço até (R$)</label>
+        <input id="f-preco" name="precoMax" inputmode="numeric" placeholder="sem limite">
+      </div>
+      <div class="campo">
+        <label for="f-quartos">Quartos</label>
+        <select id="f-quartos" name="quartos">
+          <option value="">Qualquer</option><option value="1">1 ou mais</option><option value="2">2 ou mais</option>
+          <option value="3">3 ou mais</option><option value="4">4 ou mais</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="f-area">Área mínima (m²)</label>
+        <input id="f-area" name="areaMin" inputmode="numeric" placeholder="qualquer">
+      </div>
+      <div class="campo">
+        <label for="f-vagas">Vagas</label>
+        <select id="f-vagas" name="vagas">
+          <option value="">Qualquer</option><option value="1">1 ou mais</option><option value="2">2 ou mais</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="f-mostrar">Mostrar</label>
+        <select id="f-mostrar" name="mostrar">
+          <option value="todos">Todos</option>
+          <option value="novos">Novos (últimos 3 dias)</option>
+          <option value="baixou">Baixaram de preço</option>
+          <option value="favorito">Favoritos</option>
+          <option value="visitar">Para visitar</option>
+          <option value="descartado">Descartados</option>
+          <option value="saiu">Marcados que saíram do site</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="f-ordem">Ordenar por</label>
+        <select id="f-ordem" name="ordem">
+          <option value="novos">Mais novos</option>
+          <option value="oportunidade">Melhor preço pela quadra</option>
+          <option value="preco">Menor preço</option>
+          <option value="total">Menor custo mensal</option>
+          <option value="m2">Menor R$ por m²</option>
+          <option value="area">Maior área</option>
+        </select>
+      </div>
+
+      <details class="mais">
+        <summary>Mais filtros</summary>
+        <div class="mais-campos">
+          <div class="campo">
+            <label for="f-busca">Buscar no endereço ou título</label>
+            <input id="f-busca" name="busca" type="search" placeholder="ex.: bloco H, vazado, reformado">
+          </div>
+          <div class="campo">
+            <label for="f-site">Site</label>
+            <select id="f-site" name="site">
+              <option value="">Os dois</option><option>Wimoveis</option><option>DF Imóveis</option>
+            </select>
+          </div>
+          <label class="marcar"><input type="checkbox" name="lanc" checked> Incluir lançamentos</label>
+          <label class="marcar"><input type="checkbox" name="agrupar" checked> Juntar anúncios repetidos</label>
+          <button type="button" class="botao-texto" id="limpar">Limpar filtros</button>
+        </div>
+      </details>
+    </form>
+
+    <section class="resumo" id="resumo" aria-label="Resumo do que está filtrado"></section>
+
+    <div class="barra-visao">
+      <p id="contagem" class="contagem" role="status"></p>
+      <div class="segmento pequeno" role="group" aria-label="Forma de ver">
+        <button type="button" data-visao="lista" aria-pressed="true">Lista</button>
+        <button type="button" data-visao="mapa" aria-pressed="false">Mapa</button>
+      </div>
+    </div>
+
+    <section id="resultado" tabindex="-1">
+      <ol id="lista" class="lista"></ol>
+      <p id="vazio" class="vazio" hidden>Nenhum apartamento com esses filtros. Aumente o preço máximo ou tire a quadra.</p>
+      <button type="button" id="mais" class="botao secundario" hidden>Mostrar mais</button>
+      <div id="mapa" class="mapa" hidden></div>
+      <p id="mapa-nota" class="suave pequena" hidden>Verde: R$ por m² abaixo da mediana da quadra. Cinza: na média ou acima. Anúncios sem coordenada ou com coordenada fora do Plano Piloto não aparecem no mapa.</p>
+    </section>
+  </main>
+
+  <dialog id="detalhe" class="detalhe" aria-labelledby="detalhe-titulo">
+    <div class="detalhe-corpo" id="detalhe-corpo"></div>
+  </dialog>
+
+  <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+  <noscript><p class="vazio">Ative o JavaScript para usar o painel.</p></noscript>
+</body>
+</html>
