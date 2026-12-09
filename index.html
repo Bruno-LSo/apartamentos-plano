@@ -97,6 +97,7 @@
           <option value="todos">Todos</option>
           <option value="novos">Novos (últimos 3 dias)</option>
           <option value="baixou">Baixaram de preço</option>
+          <option value="abaixo3">Abaixo das 3 médias de R$ por m²</option>
           <option value="favorito">Favoritos</option>
           <option value="visitar">Para visitar</option>
           <option value="descartado">Descartados</option>
@@ -107,13 +108,51 @@
         <label for="f-ordem">Ordenar por</label>
         <select id="f-ordem" name="ordem">
           <option value="novos">Mais novos</option>
-          <option value="oportunidade">Melhor preço pela quadra</option>
+          <option value="ref_quadra">Mais abaixo da média da quadra</option>
+          <option value="ref_vizinhas">Mais abaixo da média das vizinhas</option>
+          <option value="ref_plano">Mais abaixo da média das 2 asas</option>
           <option value="preco">Menor preço</option>
           <option value="total">Menor custo mensal</option>
           <option value="m2">Menor R$ por m²</option>
           <option value="area">Maior área</option>
         </select>
       </div>
+
+      <fieldset class="grupo-m2">
+        <legend>Preço por m² comparado</legend>
+        <div class="campo">
+          <label for="f-padrao">Padrão de preço</label>
+          <select id="f-padrao" name="padrao">
+            <option value="">Todos</option>
+            <option value="normal">Dentro do padrão</option>
+            <option value="outliers">Outliers (para baixo e para cima)</option>
+            <option value="baixo">Outlier para baixo</option>
+            <option value="alto">Outlier para cima</option>
+            <option value="erro">Provável erro no anúncio</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="f-rq">Média da quadra</label>
+          <select id="f-rq" name="refQuadra">
+            <option value="">Qualquer</option><option value="abaixo">Abaixo da média</option>
+            <option value="10">10% ou mais abaixo</option><option value="20">20% ou mais abaixo</option><option value="acima">Acima da média</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="f-rv">Média das vizinhas</label>
+          <select id="f-rv" name="refVizinhas">
+            <option value="">Qualquer</option><option value="abaixo">Abaixo da média</option>
+            <option value="10">10% ou mais abaixo</option><option value="20">20% ou mais abaixo</option><option value="acima">Acima da média</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="f-rp">Média Asa Norte e Asa Sul</label>
+          <select id="f-rp" name="refPlano">
+            <option value="">Qualquer</option><option value="abaixo">Abaixo da média</option>
+            <option value="10">10% ou mais abaixo</option><option value="20">20% ou mais abaixo</option><option value="acima">Acima da média</option>
+          </select>
+        </div>
+      </fieldset>
 
       <details class="mais">
         <summary>Mais filtros</summary>
@@ -136,6 +175,7 @@
     </form>
 
     <section class="resumo" id="resumo" aria-label="Resumo do que está filtrado"></section>
+    <details class="como-geral" id="como-geral"><summary>Como as médias e os outliers são calculados</summary></details>
 
     <div class="barra-visao">
       <p id="contagem" class="contagem" role="status"></p>
@@ -150,7 +190,7 @@
       <p id="vazio" class="vazio" hidden>Nenhum apartamento com esses filtros. Aumente o preço máximo ou tire a quadra.</p>
       <button type="button" id="mais" class="botao secundario" hidden>Mostrar mais</button>
       <div id="mapa" class="mapa" hidden></div>
-      <p id="mapa-nota" class="suave pequena" hidden>Verde: R$ por m² abaixo da mediana da quadra. Cinza: na média ou acima. Anúncios sem coordenada ou com coordenada fora do Plano Piloto não aparecem no mapa.</p>
+      <p id="mapa-nota" class="suave pequena" hidden>Verde: R$ por m² abaixo da média das quadras vizinhas (ou da média das duas asas, quando a quadra não tem vizinhas suficientes). Cinza: na média ou acima, ou sem referência. Anúncios sem coordenada ou com coordenada fora do Plano Piloto não aparecem no mapa.</p>
     </section>
   </main>
 

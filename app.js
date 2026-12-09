@@ -12,16 +12,28 @@ const CFG = {
 const HOSTS_LINK = ['www.wimoveis.com.br', 'www.dfimoveis.com.br'];
 const HOSTS_FOTO = ['imgbr.imovelwebcdn.com', 'img.dfimoveis.com.br'];
 const PADRAO = { tipo: 'Aluguel', regiao: '', quadra: '', precoMax: '', quartos: '', areaMin: '', vagas: '',
-  mostrar: 'todos', ordem: 'novos', busca: '', site: '', lanc: '1', agrupar: '1' };
+  mostrar: 'todos', ordem: 'novos', busca: '', site: '', lanc: '1', agrupar: '1',
+  padrao: '', refQuadra: '', refVizinhas: '', refPlano: '' };
+const COMPARAVEL = ['normal', 'baixo', 'alto'];   // classes com R$/m² válido (outlier também é comparado)
+const MIN_ANUNCIOS = 3;          // média só é mostrada com pelo menos 3 anúncios na base
+const REFS = [
+  { chave: 'quadra', filtro: 'refQuadra', nome: 'Mesma quadra' },
+  { chave: 'vizinhas', filtro: 'refVizinhas', nome: 'Quadras vizinhas' },
+  { chave: 'plano', filtro: 'refPlano', nome: 'Asa Norte e Asa Sul' },
+];
 
 const $ = (s, el = document) => el.querySelector(s);
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const brl2 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// R$ por m²: aluguel com centavos (valores pequenos), venda em reais inteiros
+const m2fmt = (v, tipo) => (tipo === 'Aluguel' ? brl2 : brl).format(v);
 const num = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const dataHora = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const dataCurta = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 let sb;
-const E = { eu: null, perfis: new Map(), anuncios: [], porId: new Map(), marcas: new Map(), medianas: new Map(),
+const E = { eu: null, perfis: new Map(), anuncios: [], porId: new Map(), marcas: new Map(),
   inicioBase: null, filtros: { ...PADRAO }, visiveis: [], mostrados: 0, visao: 'lista', mapa: null, camada: null };
 
 // ---------------------------------------------------------------- utilidades
@@ -60,7 +72,6 @@ function avisar(t) {
   const a = $('#aviso'); a.textContent = t; a.classList.add('visivel');
   clearTimeout(avisoTimer); avisoTimer = setTimeout(() => a.classList.remove('visivel'), 3500);
 }
-const mediana = (v) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const inteiro = (t) => { const n = parseInt(String(t || '').replace(/\D/g, ''), 10); return Number.isFinite(n) ? n : null; };
 const diasDesde = (d) => (Date.now() - new Date(d).getTime()) / 864e5;
 
@@ -140,8 +151,8 @@ async function carregar() {
     E.marcas.get(m.anuncio_id).set(m.usuario, m);
   }
   E.inicioBase = anuncios.reduce((min, a) => (!min || a.primeiro_visto < min ? a.primeiro_visto : min), null);
-  calcularMedianas();
   mostrarStatus(execs);
+  const como = $('#como-geral'); if (como.children.length === 1) como.append(comoCalcula());
   montarQuadras();
   aplicarFiltrosNoForm();
   renderizar();
@@ -159,27 +170,26 @@ function mostrarStatus(execs) {
   if (horas > 14) st.textContent += ' · atualização atrasada';
 }
 
-// mediana do R$/m² por tipo + quadra (mínimo 4 anúncios) e por tipo + região
-function calcularMedianas() {
-  const grupos = new Map();
-  for (const a of E.anuncios) {
-    if (!a.ativo || !a.preco_m2 || a.lancamento) continue;
-    for (const k of [`${a.tipo}|q|${a.quadra}`, `${a.tipo}|r|${a.regiao}`]) {
-      if (k.endsWith('|null')) continue;
-      if (!grupos.has(k)) grupos.set(k, []);
-      grupos.get(k).push(Number(a.preco_m2));
-    }
-  }
-  E.medianas = new Map([...grupos].map(([k, v]) => [k, { m: mediana(v), n: v.length }]));
+// As três médias de R$/m² vêm prontas do banco (view v_painel), calculadas igual para todos.
+// Aqui só se compara o R$/m² do anúncio com cada média. dif = (R$/m² do anúncio / média) - 1.
+function referencias(a) {
+  return REFS.map((r) => {
+    const media = a[`m2_${r.chave}`] == null ? null : Number(a[`m2_${r.chave}`]);
+    const n = Number(a[`n_${r.chave}`] || 0);
+    const usavel = COMPARAVEL.includes(a.classe) && media && n >= MIN_ANUNCIOS;
+    return { ...r, media, n, dif: usavel ? Number(a.preco_m2) / media - 1 : null };
+  });
 }
-
-function comparacao(a) {
-  if (!a.preco_m2) return null;
-  let ref = /\d/.test(a.quadra || '') ? E.medianas.get(`${a.tipo}|q|${a.quadra}`) : null;
-  let nome = a.quadra;
-  if (!ref || ref.n < 4) { ref = E.medianas.get(`${a.tipo}|r|${a.regiao}`); nome = a.regiao; }
-  if (!ref || !ref.m) return null;
-  return { dif: Number(a.preco_m2) / ref.m - 1, nome, n: ref.n, ref: ref.m };
+function difDe(a, chave) { return referencias(a).find((r) => r.chave === chave).dif; }
+function textoDif(dif) {
+  if (dif == null) return null;
+  const p = pct1.format(Math.abs(dif) * 100);
+  return Math.abs(dif) < 0.0005 ? 'igual à média' : dif < 0 ? `${p}% abaixo` : `${p}% acima`;
+}
+function descricaoBase(a, r) {
+  if (r.chave === 'quadra') return a.quadra ? `${a.quadra}` : 'quadra não informada';
+  if (r.chave === 'vizinhas') return a.quadras_vizinhas || 'sem vizinhas com anúncio válido';
+  return `todos os anúncios de ${a.tipo.toLowerCase()}`;
 }
 
 // ---------------------------------------------------------------- filtros
@@ -251,11 +261,24 @@ function filtrar() {
     if (quartos && !(a.quartos >= quartos)) return false;
     if (vagas && !(a.vagas >= vagas)) return false;
     if (busca && !`${a.endereco || ''} ${a.titulo || ''} ${a.quadra || ''}`.toLowerCase().includes(busca)) return false;
+    if (f.padrao === 'outliers' ? !['baixo', 'alto'].includes(a.classe) : f.padrao && a.classe !== f.padrao) return false;
+    // filtros pelas três médias de R$/m²: anúncio sem a referência (poucos anúncios ou fora da faixa) não passa
+    for (const r of REFS) {
+      const v = f[r.filtro];
+      if (!v) continue;
+      const d = difDe(a, r.chave);
+      if (d == null) return false;
+      if (v === 'abaixo' && !(d < 0)) return false;
+      if (v === '10' && !(d <= -0.10)) return false;
+      if (v === '20' && !(d <= -0.20)) return false;
+      if (v === 'acima' && !(d > 0)) return false;
+    }
     const st = minhaMarca(a.id)?.status;
     switch (f.mostrar) {
       case 'todos': return st !== 'descartado';
       case 'novos': return st !== 'descartado' && diasDesde(a.primeiro_visto) <= 3 && (!desdeNovo || new Date(a.primeiro_visto) > desdeNovo);
       case 'baixou': return st !== 'descartado' && a.preco_anterior && a.preco < a.preco_anterior;
+      case 'abaixo3': return st !== 'descartado' && referencias(a).every((r) => r.dif != null && r.dif < 0);
       case 'favorito': return algumStatus(a.id, 'favorito');
       case 'visitar': return algumStatus(a.id, 'visitar');
       case 'descartado': return st === 'descartado';
@@ -269,7 +292,9 @@ function filtrar() {
     total: (a, b) => custo(a) - custo(b),
     m2: (a, b) => (a.preco_m2 || Infinity) - (b.preco_m2 || Infinity),
     area: (a, b) => (b.area_m2 || 0) - (a.area_m2 || 0),
-    oportunidade: (a, b) => (comparacao(a)?.dif ?? Infinity) - (comparacao(b)?.dif ?? Infinity),
+    ref_quadra: (a, b) => (difDe(a, 'quadra') ?? Infinity) - (difDe(b, 'quadra') ?? Infinity),
+    ref_vizinhas: (a, b) => (difDe(a, 'vizinhas') ?? Infinity) - (difDe(b, 'vizinhas') ?? Infinity),
+    ref_plano: (a, b) => (difDe(a, 'plano') ?? Infinity) - (difDe(b, 'plano') ?? Infinity),
   };
   lista.sort(ordens[f.ordem] || ordens.novos);
 
@@ -303,16 +328,20 @@ function renderizar() {
 
 function resumir() {
   const itens = E.visiveis.map((x) => x.a);
-  const precos = itens.map((a) => Number(a.preco)).filter(Boolean);
-  const m2 = itens.map((a) => Number(a.preco_m2)).filter(Boolean);
-  const cond = itens.map((a) => Number(a.condominio)).filter(Boolean);
+  // médias só com anúncios dentro do padrão (sem outliers e sem erro), a mesma regra das médias do banco
+  const validos = itens.filter((a) => a.classe === 'normal');
+  const media = (v) => (v.length ? v.reduce((s, x) => s + x, 0) / v.length : null);
+  const precos = validos.map((a) => Number(a.preco));
+  const m2 = validos.map((a) => Number(a.preco_m2));
+  const cond = validos.map((a) => Number(a.condominio)).filter(Boolean);
   const hoje = itens.filter((a) => diasDesde(a.primeiro_visto) <= 1 && E.inicioBase && diasDesde(E.inicioBase) > 1).length;
   const bloco = (rotulo, valor, extra) => el('div', {}, el('dt', {}, rotulo), el('dd', {}, valor, extra ? el('small', {}, ` ${extra}`) : null));
   const r = el('dl', { style: 'display:contents' },
     bloco('Apartamentos', num.format(itens.length)),
-    bloco(E.filtros.tipo === 'Aluguel' ? 'Aluguel mediano' : 'Preço mediano', precos.length ? brl.format(mediana(precos)) : 'sem dado'),
-    bloco('R$ por m² mediano', m2.length ? brl.format(mediana(m2)) : 'sem dado'),
-    bloco('Condomínio mediano', cond.length ? brl.format(mediana(cond)) : 'sem dado'),
+    bloco(E.filtros.tipo === 'Aluguel' ? 'Aluguel médio' : 'Preço médio', precos.length ? brl.format(media(precos)) : 'sem dado', `de ${num.format(precos.length)} sem outliers`),
+    bloco('R$ por m² médio', m2.length ? m2fmt(media(m2), E.filtros.tipo) : 'sem dado', `de ${num.format(m2.length)} sem outliers`),
+    bloco('Condomínio médio', cond.length ? brl.format(media(cond)) : 'sem dado', `de ${num.format(cond.length)} com condomínio`),
+    bloco('Outliers', num.format(itens.filter((a) => a.classe === 'baixo').length), `para baixo · ${num.format(itens.filter((a) => a.classe === 'alto').length)} para cima · ${num.format(itens.filter((a) => a.classe === 'erro').length)} erros`),
     bloco('Novos nas últimas 24 h', num.format(hoje)));
   $('#resumo').replaceChildren(r);
 }
@@ -343,7 +372,7 @@ function ficha(a) {
   if (a.suites) p.push(`${a.suites} ${a.suites === 1 ? 'suíte' : 'suítes'}`);
   if (a.vagas != null) p.push(a.vagas ? `${a.vagas} ${a.vagas === 1 ? 'vaga' : 'vagas'}` : 'sem vaga');
   if (a.andar) p.push(`andar ${a.andar}`);
-  if (a.preco_m2) p.push(`${brl.format(a.preco_m2)}/m²`);
+  if (a.preco_m2) p.push(`${m2fmt(a.preco_m2, a.tipo)}/m²`);
   return p.join(' · ');
 }
 function selos(a) {
@@ -353,16 +382,42 @@ function selos(a) {
   if (a.preco_anterior && a.preco && a.preco < a.preco_anterior) s.push(el('span', { class: 'selo baixou' }, `Baixou ${brl.format(a.preco_anterior - a.preco)}`));
   if (!a.ativo) s.push(el('span', { class: 'selo saiu' }, 'Saiu do site'));
   if (a.lancamento) s.push(el('span', { class: 'selo' }, 'Lançamento'));
+  if (a.classe === 'baixo') s.push(el('span', { class: 'selo outlier-baixo' }, 'Outlier para baixo'));
+  if (a.classe === 'alto') s.push(el('span', { class: 'selo outlier-alto' }, 'Outlier para cima'));
+  if (a.classe === 'erro') s.push(el('span', { class: 'selo erro' }, 'Provável erro no anúncio'));
   s.push(el('span', { class: 'selo' }, a.site));
   return s;
 }
-function linhaComparacao(a) {
-  const c = comparacao(a);
-  if (!c) return null;
-  const pct = Math.round(Math.abs(c.dif) * 100);
-  if (c.dif <= -0.05) return el('div', { class: 'comparacao abaixo', title: `Mediana de ${brl.format(c.ref)}/m² em ${c.n} anúncios` }, `${pct}% abaixo da mediana de ${c.nome}`);
-  if (c.dif >= 0.05) return el('div', { class: 'comparacao acima', title: `Mediana de ${brl.format(c.ref)}/m² em ${c.n} anúncios` }, `${pct}% acima da mediana de ${c.nome}`);
-  return el('div', { class: 'comparacao acima' }, `Na mediana de ${c.nome}`);
+// Quadro das três referências. Compacto no card; completo (com a base de cada média) no detalhe.
+function blocoReferencias(a, completo) {
+  if (a.classe === 'sem_dado' || !a.preco_m2) return el('p', { class: 'ref-aviso' }, 'Sem preço ou área: não dá para comparar o R$ por m².');
+  if (a.classe === 'lancamento') return el('p', { class: 'ref-aviso' }, 'Lançamento: o preço é "a partir de" e não entra nas médias.');
+  if (a.classe === 'erro') {
+    return el('p', { class: 'ref-aviso erro' }, `Provável erro no anúncio: ${m2fmt(a.preco_m2, a.tipo)}/m² com ${num.format(a.area_m2)} m² está fora da faixa possível `
+      + `(${a.tipo === 'Aluguel' ? 'R$ 15 a R$ 400' : 'R$ 2.000 a R$ 60.000'} por m², área de 15 a 1.000 m²). Não entra nas médias nem é comparado.`);
+  }
+  const refs = referencias(a);
+  const disponiveis = refs.filter((r) => r.dif != null);
+  const abaixo = disponiveis.filter((r) => r.dif < 0).length;
+  const veredito = disponiveis.length
+    ? (abaixo === disponiveis.length ? `Abaixo ${disponiveis.length === 1 ? 'da média disponível' : `das ${disponiveis.length} médias`}`
+      : abaixo === 0 ? `Acima ${disponiveis.length === 1 ? 'da média disponível' : `das ${disponiveis.length} médias`}`
+        : `Abaixo de ${abaixo} das ${disponiveis.length} médias`)
+    : null;
+  const linhas = refs.map((r) => {
+    const base = completo ? el('span', { class: 'ref-base' }, ` ${descricaoBase(a, r)}; ${num.format(r.n)} ${r.n === 1 ? 'anúncio' : 'anúncios'}`) : null;
+    const valor = r.media && r.n >= MIN_ANUNCIOS ? `${m2fmt(r.media, a.tipo)}/m²` : r.n ? `poucos anúncios (${r.n})` : 'sem anúncios';
+    const cls = r.dif == null ? 'ref-dif' : r.dif < 0 ? 'ref-dif abaixo' : 'ref-dif acima';
+    return el('tr', {}, el('th', { scope: 'row' }, r.nome, base), el('td', {}, valor), el('td', { class: cls }, textoDif(r.dif) || ''));
+  });
+  const outlier = ['baixo', 'alto'].includes(a.classe) ? el('p', { class: `ref-aviso ${a.classe === 'baixo' ? 'outlier-baixo' : 'outlier-alto'}` },
+    a.classe === 'baixo'
+      ? `Outlier para baixo: ${m2fmt(a.preco_m2, a.tipo)}/m² está abaixo do limite de ${m2fmt(a.limite_baixo, a.tipo)}/m² do padrão de ${a.grupo_outlier} (${num.format(a.n_grupo)} anúncios). Pode ser oportunidade real ou erro de área ou preço: confira no anúncio.`
+      : `Outlier para cima: ${m2fmt(a.preco_m2, a.tipo)}/m² está acima do limite de ${m2fmt(a.limite_alto, a.tipo)}/m² do padrão de ${a.grupo_outlier} (${num.format(a.n_grupo)} anúncios).`) : null;
+  return el('div', { class: `refs${completo ? ' completo' : ''}` },
+    outlier,
+    veredito ? el('div', { class: `veredito${abaixo === disponiveis.length ? ' bom' : ''}` }, veredito) : null,
+    el('table', {}, el('caption', { class: 'ref-titulo' }, `Média de R$ por m² (${a.tipo.toLowerCase()}) · este: ${m2fmt(a.preco_m2, a.tipo)}/m²`), el('tbody', {}, linhas)));
 }
 function deQuem(a) {
   const m = E.marcas.get(a.id);
@@ -392,7 +447,7 @@ function card({ a, repetidos }) {
       textoPreco(a),
       el('div', { class: 'local' }, a.quadra || 'Quadra não informada', el('span', { class: 'regiao' }, ` · ${a.regiao}`)),
       el('div', { class: 'ficha' }, ficha(a)),
-      linhaComparacao(a),
+      blocoReferencias(a, false),
       a.titulo ? el('div', { class: 'titulo-anuncio' }, a.titulo) : null,
       repetidos.length ? el('div', { class: 'repetidos' }, `Também anunciado ${repetidos.length === 1 ? 'em mais 1 anúncio' : `em mais ${repetidos.length} anúncios`}`) : null,
       deQuem(a)),
@@ -465,13 +520,14 @@ async function abrirDetalhe(id, repetidos = [], manterRolagem = false) {
           el('p', { class: 'suave', style: 'margin:4px 0 0' }, a.endereco || '')),
         el('button', { type: 'button', class: 'fechar', 'aria-label': 'Fechar', onclick: () => dlg.close() }, '×')),
       textoPreco(a),
-      linhaComparacao(a),
+      blocoReferencias(a, true),
+      el('details', { class: 'como' }, el('summary', {}, 'Como as médias são calculadas'), comoCalcula()),
       el('dl', { class: 'dados' },
         dado('Custo mensal estimado', custoMensal ? brl.format(custoMensal) : null),
         dado('Condomínio', a.condominio ? brl.format(a.condominio) : null),
         dado('IPTU', d.iptu ? brl.format(d.iptu) : null),
         dado('Área', a.area_m2 ? `${num.format(a.area_m2)} m²` : null),
-        dado('R$ por m²', a.preco_m2 ? brl.format(a.preco_m2) : null),
+        dado('R$ por m²', a.preco_m2 ? m2fmt(a.preco_m2, a.tipo) : null),
         dado('Quartos', a.quartos), dado('Suítes', a.suites), dado('Banheiros', a.banheiros), dado('Vagas', a.vagas),
         dado('Andar', a.andar),
         dado('Site', a.site), dado('Anunciante', d.anunciante), dado('CRECI', d.creci),
@@ -510,6 +566,19 @@ async function salvarNota(id, texto) {
   redesenharCard(id);
 }
 
+function comoCalcula() {
+  return el('ul', { class: 'como-lista' },
+    el('li', {}, 'Os números são calculados no banco a cada atualização (10h e 22h), iguais para todos.'),
+    el('li', {}, 'Cada média usa só anúncios ativos do mesmo tipo (aluguel ou venda), com preço e área, e sem outliers.'),
+    el('li', {}, 'Outlier: o R$ por m² fica fora do padrão do grupo mais parecido com o anúncio. O grupo é a quadra com as vizinhas quando somam ao menos 10 anúncios; senão, o setor inteiro (ex.: todos os SHTN); senão, a asa. O padrão vai de Q1 menos 1,5 vez o intervalo entre quartis até Q3 mais 1,5 vez esse intervalo, calculado sobre o logaritmo do R$ por m² (método de Tukey). Abaixo do limite inferior: outlier para baixo; acima do superior: outlier para cima.'),
+    el('li', {}, 'Provável erro no anúncio: área abaixo de 15 m² ou acima de 1.000 m², aluguel fora de R$ 15 a R$ 400 por m² ou venda fora de R$ 2.000 a R$ 60.000 por m² (ex.: venda de R$ 1,95 bilhão). Fica fora das médias e dos limites. Lançamentos também ficam fora, porque o preço é "a partir de".'),
+    el('li', {}, 'O mesmo imóvel anunciado mais de uma vez (mesma quadra, área, quartos e preço) conta uma vez só.'),
+    el('li', {}, 'Mesma quadra: anúncios da quadra exata (ex.: SQN 216).'),
+    el('li', {}, 'Quadras vizinhas: mesmo setor, a quadra ao lado na mesma faixa (215 e 217) e a de mesmo final nas faixas vizinhas, na ordem 400, 200, 100, 300, 500, 700 (para a 216: 116 e 416). A própria quadra não entra.'),
+    el('li', {}, 'Asa Norte e Asa Sul: todos os anúncios coletados nas duas asas. Os dados não cobrem o resto de Brasília.'),
+    el('li', {}, `A média só aparece com pelo menos ${MIN_ANUNCIOS} anúncios. A diferença é o R$ por m² deste anúncio dividido pela média, menos 1. No aluguel, o R$ por m² usa só o aluguel, sem condomínio.`));
+}
+
 // ---------------------------------------------------------------- mapa
 
 function desenharMapa() {
@@ -528,8 +597,8 @@ function desenharMapa() {
     if (!a.latitude || !a.longitude) continue;
     // coordenada fora do Plano Piloto é erro do anunciante: não entra no mapa
     if (a.latitude < -15.92 || a.latitude > -15.68 || a.longitude < -47.98 || a.longitude > -47.78) continue;
-    const c = comparacao(a);
-    const bom = c && c.dif <= -0.05;
+    const d = difDe(a, 'vizinhas') ?? difDe(a, 'plano');   // mesma regra da legenda do mapa
+    const bom = d != null && d < 0;
     const m = L.circleMarker([a.latitude, a.longitude], { radius: 7, weight: 1, color: '#1d1b16', fillColor: bom ? verde : '#9b958a', fillOpacity: 0.85 });
     const pop = el('div', {}, el('b', {}, a.preco ? brl.format(a.preco) : 'Sem preço'), el('br'),
       `${a.quadra || a.regiao} · ${ficha(a)}`, el('br'),
