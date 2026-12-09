@@ -103,6 +103,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .marcar { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; }
 .marcar input { width: 18px; height: 18px; accent-color: var(--acao); }
 
+/* filtros ativos: faixa fixa no topo ao rolar */
+.ativos { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 8px clamp(16px, 4vw, 40px); background: var(--papel); border-bottom: 1px solid var(--linha); min-height: 52px; }
+.ativos-titulo { font-size: 13px; font-weight: 700; }
+.ativos-lista { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.etiqueta { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px 0 12px; border: 0; border-radius: 999px;
+  background: var(--tinta); color: var(--papel); font-size: 13px; font-weight: 600; cursor: pointer; touch-action: manipulation;
+  transition-property: transform, opacity; transition-duration: 120ms; max-width: 100%; }
+.etiqueta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etiqueta .x { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgb(255 255 255 / 0.16); font-size: 16px; line-height: 1; }
+.etiqueta:hover .x { background: rgb(255 255 255 / 0.3); }
+.etiqueta:active { transform: scale(0.96); }
+#limpar { margin-left: auto; font-weight: 600; }
+
 /* resumo */
 .resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; margin: 16px clamp(16px, 4vw, 40px) 0;
   background: var(--linha); border-radius: var(--raio); overflow: hidden; box-shadow: var(--sombra); }

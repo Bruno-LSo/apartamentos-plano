@@ -154,8 +154,8 @@
         </div>
       </fieldset>
 
-      <details class="mais">
-        <summary>Mais filtros</summary>
+      <details class="mais" id="mais-filtros">
+        <summary id="mais-resumo">Mais filtros</summary>
         <div class="mais-campos">
           <div class="campo">
             <label for="f-busca">Buscar no endereço ou título</label>
@@ -169,10 +169,15 @@
           </div>
           <label class="marcar"><input type="checkbox" name="lanc" checked> Incluir lançamentos</label>
           <label class="marcar"><input type="checkbox" name="agrupar" checked> Juntar anúncios repetidos</label>
-          <button type="button" class="botao-texto" id="limpar">Limpar filtros</button>
         </div>
       </details>
     </form>
+
+    <section id="ativos" class="ativos" aria-label="Filtros ativos">
+      <span class="ativos-titulo">Filtros ativos:</span>
+      <div id="ativos-lista" class="ativos-lista"></div>
+      <button type="button" class="botao-texto" id="limpar" hidden>Limpar todos</button>
+    </section>
 
     <section class="resumo" id="resumo" aria-label="Resumo do que está filtrado"></section>
     <details class="como-geral" id="como-geral"><summary>Como as médias e os outliers são calculados</summary></details>

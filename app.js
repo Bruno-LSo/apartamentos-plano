@@ -14,6 +14,12 @@ const HOSTS_FOTO = ['imgbr.imovelwebcdn.com', 'img.dfimoveis.com.br'];
 const PADRAO = { tipo: 'Aluguel', regiao: '', quadra: '', precoMax: '', quartos: '', areaMin: '', vagas: '',
   mostrar: 'todos', ordem: 'novos', busca: '', site: '', lanc: '1', agrupar: '1',
   padrao: '', refQuadra: '', refVizinhas: '', refPlano: '' };
+// Filtros que aparecem na faixa de ativos. Tipo (aluguel/venda) e ordenação não são filtros: ficam de fora.
+const ROTULOS = { regiao: 'Região', quadra: 'Quadra', precoMax: 'Preço até', quartos: 'Quartos', areaMin: 'Área mínima',
+  vagas: 'Vagas', mostrar: 'Mostrar', padrao: 'Padrão de preço', refQuadra: 'Média da quadra',
+  refVizinhas: 'Média das vizinhas', refPlano: 'Média Asa Norte e Asa Sul', busca: 'Busca', site: 'Site',
+  lanc: 'Lançamentos', agrupar: 'Anúncios repetidos' };
+const DENTRO_DE_MAIS = ['busca', 'site', 'lanc', 'agrupar'];
 const COMPARAVEL = ['normal', 'baixo', 'alto'];   // classes com R$/m² válido (outlier também é comparado)
 const MIN_ANUNCIOS = 3;          // média só é mostrada com pelo menos 3 anúncios na base
 const REFS = [
@@ -323,6 +329,7 @@ function renderizar() {
   $('#contagem').textContent = total === 1 ? '1 apartamento' : `${num.format(total)} apartamentos`;
   $('#vazio').hidden = total > 0;
   if (E.visao === 'lista') maisCards(); else desenharMapa();
+  mostrarAtivos();
   gravarFiltrosNaUrl();
 }
 
@@ -338,9 +345,9 @@ function resumir() {
   const bloco = (rotulo, valor, extra) => el('div', {}, el('dt', {}, rotulo), el('dd', {}, valor, extra ? el('small', {}, ` ${extra}`) : null));
   const r = el('dl', { style: 'display:contents' },
     bloco('Apartamentos', num.format(itens.length)),
-    bloco(E.filtros.tipo === 'Aluguel' ? 'Aluguel médio' : 'Preço médio', precos.length ? brl.format(media(precos)) : 'sem dado', `de ${num.format(precos.length)} sem outliers`),
-    bloco('R$ por m² médio', m2.length ? m2fmt(media(m2), E.filtros.tipo) : 'sem dado', `de ${num.format(m2.length)} sem outliers`),
-    bloco('Condomínio médio', cond.length ? brl.format(media(cond)) : 'sem dado', `de ${num.format(cond.length)} com condomínio`),
+    bloco(E.filtros.tipo === 'Aluguel' ? 'Aluguel médio' : 'Preço médio', precos.length ? brl.format(media(precos)) : 'sem dado', precos.length ? `de ${num.format(precos.length)} sem outliers` : null),
+    bloco('R$ por m² médio', m2.length ? m2fmt(media(m2), E.filtros.tipo) : 'sem dado', m2.length ? `de ${num.format(m2.length)} sem outliers` : null),
+    bloco('Condomínio médio', cond.length ? brl.format(media(cond)) : 'sem dado', cond.length ? `de ${num.format(cond.length)} com condomínio` : null),
     bloco('Outliers', num.format(itens.filter((a) => a.classe === 'baixo').length), `para baixo · ${num.format(itens.filter((a) => a.classe === 'alto').length)} para cima · ${num.format(itens.filter((a) => a.classe === 'erro').length)} erros`),
     bloco('Novos nas últimas 24 h', num.format(hoje)));
   $('#resumo').replaceChildren(r);
@@ -355,6 +362,54 @@ function maisCards() {
   const resta = E.visiveis.length - fim;
   $('#mais').hidden = resta <= 0;
   $('#mais').textContent = `Mostrar mais ${num.format(Math.min(resta, CFG.porPagina))} de ${num.format(resta)}`;
+}
+
+// ---------------------------------------------------------------- filtros ativos
+
+function filtrosAtivos() {
+  return Object.keys(ROTULOS).filter((k) => (E.filtros[k] ?? '') !== PADRAO[k]);
+}
+function valorLegivel(k) {
+  const v = E.filtros[k];
+  if (k === 'precoMax') return inteiro(v) ? brl.format(inteiro(v)) : v;
+  if (k === 'areaMin') return inteiro(v) ? `${num.format(inteiro(v))} m²` : v;
+  if (k === 'busca') return `"${v}"`;
+  if (k === 'lanc') return v === '1' ? 'incluídos' : 'excluídos';
+  if (k === 'agrupar') return v === '1' ? 'juntados' : 'separados';
+  const campo = $('#filtros').elements[k];
+  const opcao = campo && campo.options ? [...campo.options].find((o) => o.value === v) : null;
+  return opcao ? opcao.textContent.replace(/\s*\(\d+\)$/, '') : v;
+}
+function removerFiltro(k) {
+  E.filtros[k] = PADRAO[k];
+  aplicarFiltrosNoForm();
+  if (k === 'regiao') montarQuadras();
+  renderizar();
+  avisar(`Filtro removido: ${ROTULOS[k]}`);
+  const proximo = $('#ativos-lista button') || $('#filtros select, #filtros input');
+  if (proximo) proximo.focus();
+}
+function limparTodos() {
+  const n = filtrosAtivos().length;
+  for (const k of Object.keys(ROTULOS)) E.filtros[k] = PADRAO[k];
+  aplicarFiltrosNoForm();
+  montarQuadras();
+  renderizar();
+  avisar(n === 1 ? '1 filtro removido' : `${n} filtros removidos`);
+}
+function mostrarAtivos() {
+  const ativos = filtrosAtivos();
+  $('#ativos-lista').replaceChildren(...(ativos.length ? ativos.map((k) => {
+    const texto = `${ROTULOS[k]}: ${valorLegivel(k)}`;
+    return el('button', { type: 'button', class: 'etiqueta', 'aria-label': `Remover filtro ${texto}`, onclick: () => removerFiltro(k) },
+      el('span', {}, texto), el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
+  }) : [el('span', { class: 'suave' }, 'nenhum. Mostrando todos os anúncios de ' + E.filtros.tipo.toLowerCase() + '.')]));
+  const b = $('#limpar');
+  b.hidden = ativos.length === 0;
+  b.textContent = ativos.length === 1 ? 'Limpar o filtro' : `Limpar todos (${ativos.length})`;
+  const dentro = ativos.filter((k) => DENTRO_DE_MAIS.includes(k)).length;
+  $('#mais-resumo').textContent = dentro ? `Mais filtros (${dentro} ${dentro === 1 ? 'ativo' : 'ativos'})` : 'Mais filtros';
+  if (dentro) $('#mais-filtros').open = true;
 }
 
 // ---------------------------------------------------------------- card
@@ -637,7 +692,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }, ev.target.tagName === 'INPUT' && ev.target.type !== 'radio' && ev.target.type !== 'checkbox' ? 300 : 0);
   });
   $('#filtros').addEventListener('submit', (ev) => ev.preventDefault());
-  $('#limpar').addEventListener('click', () => { E.filtros = { ...PADRAO }; aplicarFiltrosNoForm(); montarQuadras(); renderizar(); });
+  $('#limpar').addEventListener('click', limparTodos);
   $('#mais').addEventListener('click', maisCards);
   document.querySelectorAll('[data-visao]').forEach((b) => b.addEventListener('click', () => trocarVisao(b.dataset.visao)));
   $('#detalhe').addEventListener('click', (ev) => { if (ev.target === $('#detalhe')) $('#detalhe').close(); });
